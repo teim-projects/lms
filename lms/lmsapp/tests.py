@@ -43,46 +43,14 @@ class EmailConfigurationTests(TestCase):
         self.assertEqual(cfg['from_email'], 'active@gmail.com')
         self.assertEqual(cfg['password'], 'abcdefghijklmnop')
 
-    @patch('lmsapp.email_utils.EmailMessage')
+    @patch('lmsapp.email_utils.EmailMultiAlternatives')
     @patch('lmsapp.email_utils.get_connection')
-    def test_brevo_separate_smtp_username_and_display_name(self, mock_conn, mock_email_cls):
+    def test_gmail_display_name_and_port_465_ssl(self, mock_conn, mock_email_cls):
         EmailConfiguration.objects.create(
-            email='noreply@profitmaxacademy.in',
+            email='sender@gmail.com',
             sender_name='ProfitMax Academy',
-            smtp_username='8a1b2c001@smtp-brevo.com',
-            app_password='xsmtpsib-secret-key',
-            smtp_host='smtp-relay.brevo.com',
-            smtp_port=587,
-            use_tls=True,
-            is_active=True,
-        )
-        mock_email_cls.return_value.send.return_value = 1
-        ok, err = send_configured_email('OTP', 'Code 1234', ['user@example.com'])
-        self.assertTrue(ok)
-        self.assertIsNone(err)
-        mock_conn.assert_called_once_with(
-            backend='django.core.mail.backends.smtp.EmailBackend',
-            host='smtp-relay.brevo.com',
-            port=587,
-            username='8a1b2c001@smtp-brevo.com',
-            password='xsmtpsib-secret-key',
-            use_tls=True,
-            use_ssl=False,
-            timeout=15,
-        )
-        self.assertEqual(
-            mock_email_cls.call_args.kwargs['from_email'],
-            'ProfitMax Academy <noreply@profitmaxacademy.in>',
-        )
-
-    @patch('lmsapp.email_utils.EmailMessage')
-    @patch('lmsapp.email_utils.get_connection')
-    def test_port_465_uses_ssl(self, mock_conn, mock_email_cls):
-        EmailConfiguration.objects.create(
-            email='noreply@profitmaxacademy.in',
-            smtp_username='8a1b2c001@smtp-brevo.com',
-            app_password='xsmtpsib-secret-key',
-            smtp_host='smtp-relay.brevo.com',
+            app_password='abcd efgh ijkl mnop',
+            smtp_host='smtp.gmail.com',
             smtp_port=465,
             use_tls=True,
             is_active=True,
@@ -92,26 +60,49 @@ class EmailConfigurationTests(TestCase):
         self.assertTrue(ok)
         self.assertTrue(mock_conn.call_args.kwargs['use_ssl'])
         self.assertFalse(mock_conn.call_args.kwargs['use_tls'])
+        self.assertEqual(mock_conn.call_args.kwargs['password'], 'abcdefghijklmnop')
+        self.assertEqual(
+            mock_email_cls.call_args.kwargs['from_email'],
+            'ProfitMax Academy <sender@gmail.com>',
+        )
 
-    @patch('lmsapp.email_utils.EmailMessage')
+    @patch('lmsapp.email_utils.EmailMultiAlternatives')
     @patch('lmsapp.email_utils.get_connection')
     def test_send_configured_email_success_clears_error(self, mock_conn, mock_email_cls):
         cfg = EmailConfiguration.objects.create(
             email='sender@gmail.com',
+            sender_name='ProfitMax Academy',
             app_password='abcd efgh ijkl mnop',
             is_active=True,
             last_error='Previous error',
         )
         mock_email_cls.return_value.send.return_value = 1
 
-        ok, err = send_configured_email('Test', 'Hello', ['to@example.com'])
+        ok, err = send_configured_email(
+            'Test',
+            'Hello',
+            ['to@example.com'],
+            html_message='<p>Hello</p>',
+        )
         self.assertTrue(ok)
         self.assertIsNone(err)
+        self.assertEqual(
+            mock_email_cls.call_args.kwargs['from_email'],
+            'ProfitMax Academy <sender@gmail.com>',
+        )
+        self.assertEqual(
+            mock_email_cls.call_args.kwargs['reply_to'],
+            ['sender@gmail.com'],
+        )
+        mock_email_cls.return_value.attach_alternative.assert_called_once_with(
+            '<p>Hello</p>',
+            'text/html',
+        )
         cfg.refresh_from_db()
         self.assertIsNone(cfg.last_error)
         self.assertIsNotNone(cfg.last_checked_at)
 
-    @patch('lmsapp.email_utils.EmailMessage')
+    @patch('lmsapp.email_utils.EmailMultiAlternatives')
     @patch('lmsapp.email_utils.get_connection')
     def test_send_configured_email_quota_error_recorded(self, mock_conn, mock_email_cls):
         cfg = EmailConfiguration.objects.create(
@@ -231,24 +222,23 @@ class EmailSettingsViewTests(TestCase):
         self.assertContains(resp, 'Email SMTP Settings')
         self.assertContains(resp, '/email-settings/')
 
-        # Save new Brevo email config
+        # Save new Gmail email config
         resp = self.client.post(
             reverse('email_settings'),
             {
                 'action': 'save',
-                'email': 'noreply@profitmaxacademy.in',
+                'email': 'first@gmail.com',
                 'sender_name': 'ProfitMax Academy',
-                'smtp_username': '8a1b2c001@smtp-brevo.com',
-                'app_password': 'xsmtpsib-test-key',
-                'smtp_host': 'smtp-relay.brevo.com',
+                'app_password': 'aaaa bbbb cccc dddd',
+                'smtp_host': 'smtp.gmail.com',
                 'smtp_port': '587',
                 'use_tls': 'on',
             },
         )
         self.assertRedirects(resp, reverse('email_settings'))
-        first = EmailConfiguration.objects.get(email='noreply@profitmaxacademy.in')
+        first = EmailConfiguration.objects.get(email='first@gmail.com')
         self.assertTrue(first.is_active)
-        self.assertEqual(first.effective_username(), '8a1b2c001@smtp-brevo.com')
+        self.assertEqual(first.effective_username(), 'first@gmail.com')
 
         # Add second config — becomes active, first deactivated
         self.client.post(

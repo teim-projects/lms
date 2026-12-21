@@ -19,7 +19,7 @@
 
     .email-wrapper-container {
       width: 100%;
-      max-width: 880px;
+      max-width: 860px;
       margin: 92px auto 50px auto;
       padding: 0 15px;
       flex: 1;
@@ -86,24 +86,6 @@
       margin-bottom: 1.5rem;
     }
 
-    .preset-bar {
-      background: #f8fafc;
-      border: 1.5px solid #e2e8f0;
-      border-radius: 14px;
-      padding: 0.9rem 1.1rem;
-      margin-bottom: 1.25rem;
-    }
-
-    .brevo-guide-box {
-      background: #eff6ff;
-      border: 1px solid #bfdbfe;
-      border-radius: 12px;
-      padding: 0.85rem 1rem;
-      font-size: 0.85rem;
-      color: #1e3a8a;
-      margin-top: 0.75rem;
-    }
-
     .form-label-custom {
       display: block;
       margin-bottom: 0.4rem;
@@ -166,7 +148,7 @@
       font-weight: 700;
       border-radius: 14px;
       min-height: 48px;
-      color: #ffffff;
+      color: #ffffff !important;
       width: 100%;
       box-shadow: 0 10px 25px -5px rgba(79, 70, 229, 0.35);
       transition: all 0.25s ease;
@@ -175,7 +157,7 @@
     .btn-save-primary:hover {
       background: linear-gradient(135deg, #4338ca 0%, #6d28d9 100%);
       transform: translateY(-1px);
-      color: #ffffff;
+      color: #ffffff !important;
     }
 
     .advanced-box {
@@ -246,7 +228,7 @@
           </div>
           <div>
             <h2>Email SMTP Settings</h2>
-            <p class="settings-subtitle">Configure Brevo, Gmail, or custom SMTP credentials for OTP, signup, and password reset mails.</p>
+            <p class="settings-subtitle">Configure the Gmail sender address &amp; App Password used for OTP, signup, and password reset mails.</p>
           </div>
         </div>
         <a href="/admin_dashboard/" class="btn btn-outline-primary btn-sm rounded-pill fw-bold px-3 d-inline-flex align-items-center gap-1 header-dashboard-btn">
@@ -266,7 +248,6 @@
               </div>
               <div class="small text-muted mt-1">
                 Host: <code>{{ active_config.host }}:{{ active_config.port }}</code>
-                &middot; Login: <code>{{ active_config.username|default:"--" }}</code>
                 &middot; Source:
                 {% if active_config.source == 'database' %}
                   <span class="badge bg-success-subtle text-success border border-success-subtle">Admin Configured</span>
@@ -295,7 +276,7 @@
           {% endif %}
         </div>
 
-        <!-- Add / Edit Email & SMTP Credentials Form -->
+        <!-- Add / Edit Email & App Password Form -->
         <form method="post" class="mb-4">
           {% csrf_token %}
           <input type="hidden" name="action" value="save">
@@ -316,38 +297,15 @@
             {% endif %}
           </div>
 
-          <!-- Quick Provider Presets -->
-          <div class="preset-bar">
-            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2">
-              <span class="small fw-bold text-dark">
-                <i class="fa-solid fa-wand-magic-sparkles text-primary me-1"></i> Quick Provider Setup:
-              </span>
-              <div class="d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold" id="presetBrevo">
-                  <i class="fa-solid fa-bolt me-1"></i> Brevo (Recommended)
-                </button>
-                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold" id="presetGmail">
-                  <i class="fa-brands fa-google me-1"></i> Gmail
-                </button>
-              </div>
-            </div>
-            <div class="brevo-guide-box d-none" id="brevoGuide">
-              <strong>Brevo Setup (300 free emails/day):</strong>
-              In Brevo Dashboard &rarr; <em>SMTP &amp; API &rarr; SMTP</em>, copy your <strong>SMTP Server</strong> (<code>smtp-relay.brevo.com</code>),
-              <strong>Login</strong> (e.g. <code>xxxxxx@smtp-brevo.com</code>) into <em>SMTP Username</em> below, and your <strong>SMTP Key</strong> into <em>SMTP Key / App Password</em>.
-              Set <em>Sender Email</em> to your verified domain email (e.g. <code>noreply@profitmaxacademy.in</code>).
-            </div>
-          </div>
-
           <div class="row g-3">
             <div class="col-12 col-md-6">
               <label for="email" class="form-label-custom">
-                Sender Email ("From" Address) <span class="text-danger">*</span>
+                Sender Email Address <span class="text-danger">*</span>
               </label>
               <div class="input-group">
                 <span class="input-group-text"><i class="fa-solid fa-envelope"></i></span>
                 <input type="email" id="email" name="email" class="form-control form-control-custom"
-                  placeholder="noreply@profitmaxacademy.in"
+                  placeholder="youraccount@gmail.com"
                   value="{{ edit_config.email|default:'' }}" required>
               </div>
             </div>
@@ -364,47 +322,38 @@
               </div>
             </div>
 
-            <div class="col-12 col-md-6">
-              <label for="smtp_username" class="form-label-custom">
-                SMTP Login Username <span class="text-muted fw-normal">(Required for Brevo, optional for Gmail)</span>
-              </label>
-              <div class="input-group">
-                <span class="input-group-text"><i class="fa-solid fa-user-gear"></i></span>
-                <input type="text" id="smtp_username" name="smtp_username" class="form-control form-control-custom"
-                  placeholder="e.g. xxxxxx@smtp-brevo.com (leave blank if same as Sender Email)"
-                  value="{{ edit_config.smtp_username|default:'' }}">
-              </div>
-            </div>
-
-            <div class="col-12 col-md-6">
+            <div class="col-12">
               <label for="app_password" class="form-label-custom">
-                SMTP Key / App Password {% if not edit_config %}<span class="text-danger">*</span>{% endif %}
+                Gmail App Password {% if not edit_config %}<span class="text-danger">*</span>{% endif %}
               </label>
               <div class="input-group">
                 <span class="input-group-text"><i class="fa-solid fa-key"></i></span>
                 <input type="password" id="app_password" name="app_password"
                   class="form-control form-control-custom with-toggle"
-                  placeholder="{% if edit_config %}Leave blank to keep existing{% else %}Paste Brevo SMTP Key or Gmail App Password{% endif %}"
+                  placeholder="{% if edit_config %}Leave blank to keep existing{% else %}xxxx xxxx xxxx xxxx{% endif %}"
                   {% if not edit_config %}required{% endif %} autocomplete="new-password">
-                <button type="button" class="toggle-password-btn" id="toggleAppPassword" title="Show/Hide Password" aria-label="Show or hide password">
+                <button type="button" class="toggle-password-btn" id="toggleAppPassword" title="Show/Hide App Password" aria-label="Show or hide app password">
                   <i class="fa-solid fa-eye" id="toggleAppPasswordIcon"></i>
                 </button>
+              </div>
+              <div class="form-text small text-muted">
+                Use a 16-character Google App Password (from Google Account &rarr; Security &rarr; App passwords). Spaces are handled automatically.
               </div>
             </div>
           </div>
 
           <!-- Collapsible Advanced SMTP Settings -->
           <div class="mt-3">
-            <a class="small fw-semibold text-decoration-none d-inline-flex align-items-center gap-1" data-bs-toggle="collapse" href="#advancedSmtp" role="button" aria-expanded="true" aria-controls="advancedSmtp">
-              <i class="fa-solid fa-sliders"></i> SMTP Server &amp; Port Settings
+            <a class="small fw-semibold text-decoration-none d-inline-flex align-items-center gap-1" data-bs-toggle="collapse" href="#advancedSmtp" role="button" aria-expanded="false" aria-controls="advancedSmtp">
+              <i class="fa-solid fa-sliders"></i> Advanced SMTP Settings (Optional — defaults to Gmail)
             </a>
-            <div class="collapse show mt-2" id="advancedSmtp">
+            <div class="collapse mt-2" id="advancedSmtp">
               <div class="advanced-box">
                 <div class="row g-3 align-items-end">
                   <div class="col-12 col-sm-6">
                     <label for="smtp_host" class="form-label-custom">SMTP Host</label>
                     <input type="text" id="smtp_host" name="smtp_host" class="form-control form-control-custom"
-                      value="{{ edit_config.smtp_host|default:'smtp-relay.brevo.com' }}" placeholder="smtp-relay.brevo.com">
+                      value="{{ edit_config.smtp_host|default:'smtp.gmail.com' }}" placeholder="smtp.gmail.com">
                   </div>
                   <div class="col-6 col-sm-3">
                     <label for="smtp_port" class="form-label-custom">SMTP Port</label>
@@ -470,8 +419,7 @@
               <thead class="table-light">
                 <tr>
                   <th>Sender Email</th>
-                  <th>SMTP Login</th>
-                  <th>Key / Password</th>
+                  <th>App Password</th>
                   <th>SMTP</th>
                   <th>Status</th>
                   <th class="text-center">Actions</th>
@@ -489,7 +437,6 @@
                       <div class="small text-danger fw-normal mt-1">{{ cfg.last_error|truncatechars:80 }}</div>
                     {% endif %}
                   </td>
-                  <td class="small text-muted">{{ cfg.effective_username }}</td>
                   <td><code>{{ cfg.masked_password }}</code></td>
                   <td class="small text-muted">{{ cfg.smtp_host }}:{{ cfg.smtp_port }}</td>
                   <td>
@@ -544,8 +491,10 @@
                   <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">Inactive</span>
                 {% endif %}
               </div>
-              <div class="small text-muted mb-1">Login: <code>{{ cfg.effective_username }}</code></div>
-              <div class="small text-muted mb-1">Key/Pass: <code>{{ cfg.masked_password }}</code></div>
+              {% if cfg.sender_name %}
+                <div class="small text-muted mb-1">Name: {{ cfg.sender_name }}</div>
+              {% endif %}
+              <div class="small text-muted mb-1">Password: <code>{{ cfg.masked_password }}</code></div>
               <div class="small text-muted mb-2">SMTP: {{ cfg.smtp_host }}:{{ cfg.smtp_port }}</div>
               {% if cfg.last_error %}
                 <div class="small text-danger mb-2">{{ cfg.last_error|truncatechars:100 }}</div>
@@ -592,13 +541,6 @@
       const toggleBtn = document.getElementById('toggleAppPassword');
       const passwordInput = document.getElementById('app_password');
       const toggleIcon = document.getElementById('toggleAppPasswordIcon');
-      const presetBrevo = document.getElementById('presetBrevo');
-      const presetGmail = document.getElementById('presetGmail');
-      const brevoGuide = document.getElementById('brevoGuide');
-      const smtpHost = document.getElementById('smtp_host');
-      const smtpPort = document.getElementById('smtp_port');
-      const useTls = document.getElementById('use_tls');
-      const smtpUsername = document.getElementById('smtp_username');
 
       if (toggleBtn && passwordInput && toggleIcon) {
         toggleBtn.addEventListener('click', function () {
@@ -606,26 +548,6 @@
           passwordInput.type = isPassword ? 'text' : 'password';
           toggleIcon.classList.toggle('fa-eye', !isPassword);
           toggleIcon.classList.toggle('fa-eye-slash', isPassword);
-        });
-      }
-
-      if (presetBrevo) {
-        presetBrevo.addEventListener('click', function () {
-          if (smtpHost) smtpHost.value = 'smtp-relay.brevo.com';
-          if (smtpPort) smtpPort.value = '587';
-          if (useTls) useTls.checked = true;
-          if (brevoGuide) brevoGuide.classList.remove('d-none');
-          if (smtpUsername) smtpUsername.focus();
-        });
-      }
-
-      if (presetGmail) {
-        presetGmail.addEventListener('click', function () {
-          if (smtpHost) smtpHost.value = 'smtp.gmail.com';
-          if (smtpPort) smtpPort.value = '587';
-          if (useTls) useTls.checked = true;
-          if (smtpUsername) smtpUsername.value = '';
-          if (brevoGuide) brevoGuide.classList.add('d-none');
         });
       }
     });

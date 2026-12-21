@@ -3,7 +3,7 @@ import socket
 from email.utils import formataddr
 
 from django.conf import settings
-from django.core.mail import BadHeaderError, EmailMessage, get_connection
+from django.core.mail import BadHeaderError, EmailMultiAlternatives, get_connection
 from django.db import OperationalError, ProgrammingError
 from django.utils import timezone
 
@@ -60,8 +60,8 @@ def get_active_email_config():
         'username': default_email,
         'password': password,
         'from_email': from_email,
-        'formatted_from': from_email,
-        'sender_name': '',
+        'formatted_from': formataddr(('ProfitMax Academy', from_email)) if from_email else from_email,
+        'sender_name': 'ProfitMax Academy',
         'source': 'settings',
     }
 
@@ -73,12 +73,12 @@ def _format_smtp_error(exc):
     if isinstance(exc, smtplib.SMTPAuthenticationError):
         return (
             f'SMTP authentication failed ({exc.smtp_code}). '
-            'Verify the SMTP username, sender email, and SMTP key / App Password.'
+            'Verify the sender email and 16-character Gmail App Password.'
         )
     if isinstance(exc, smtplib.SMTPServerDisconnected):
         return (
             'SMTP server closed the connection unexpectedly. '
-            'Check your SMTP host, port, and credentials.'
+            'Check your SMTP host, port, and App Password.'
         )
     if isinstance(exc, smtplib.SMTPResponseException):
         raw = (
@@ -117,15 +117,17 @@ def send_configured_email(
     message,
     recipient_list,
     from_email=None,
+    html_message=None,
+    reply_to=None,
     timeout=15,
 ):
     """
-    Send an email using the active DB SMTP config (or settings fallback).
-    Returns (success: bool, error_message: str | None).
+    Send a plain-text + optional HTML email using the active DB SMTP config
+    (or settings fallback). Returns (success: bool, error_message: str | None).
     """
     cfg = get_active_email_config()
     if not cfg['username'] or not cfg['password'] or not cfg['from_email']:
-        err = 'Sender email, SMTP username, or SMTP key / App Password is not configured.'
+        err = 'Sender email or App Password is not configured.'
         _record_status(cfg['config_obj'], err)
         return False, err
 
@@ -144,13 +146,17 @@ def send_configured_email(
             timeout=timeout,
         )
         sender = from_email or cfg['formatted_from']
-        email_msg = EmailMessage(
+        reply_addresses = [reply_to] if reply_to else [cfg['from_email']]
+        email_msg = EmailMultiAlternatives(
             subject=subject,
             body=message,
             from_email=sender,
             to=list(recipient_list),
+            reply_to=reply_addresses,
             connection=connection,
         )
+        if html_message:
+            email_msg.attach_alternative(html_message, 'text/html')
         email_msg.send(fail_silently=False)
         _record_status(cfg['config_obj'], None)
         return True, None

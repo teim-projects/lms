@@ -279,18 +279,35 @@ from lmsapp.models import OTP, CustomUser  # Assuming CustomUser model is in the
 #     return phone
 
 def send_otp_email(email, otp_code):
+    from django.utils.html import escape
     from .email_utils import send_configured_email
 
-    subject = 'ProfitMax Academy - Account Verification Code'
+    safe_code = escape(str(otp_code))
+    subject = 'ProfitMax Academy - Verification Code'
     body = (
         f'Hello,\n\n'
-        f'Your verification code for ProfitMax Academy is: {otp_code}\n\n'
-        f'This code is valid for 10 minutes. Please do not share this code with anyone.\n\n'
-        f'If you did not request this signup, you can safely ignore this email.\n\n'
+        f'Your verification code for ProfitMax Academy is {otp_code}.\n\n'
+        f'This code will expire in 10 minutes. Please do not share it with anyone.\n\n'
+        f'If you did not try to sign up on ProfitMax Academy, you can ignore this email.\n\n'
         f'Regards,\n'
-        f'ProfitMax Academy'
+        f'ProfitMax Academy Team'
     )
-    success, error_msg = send_configured_email(subject, body, [email])
+    html_body = (
+        '<div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 520px; line-height: 1.6;">'
+        '<p>Hello,</p>'
+        '<p>Your verification code for <strong>ProfitMax Academy</strong> is:</p>'
+        f'<p style="font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #1e3a8a; margin: 16px 0;">{safe_code}</p>'
+        '<p>This code will expire in 10 minutes. Please do not share it with anyone.</p>'
+        '<p style="color: #64748b; font-size: 13px;">If you did not try to sign up on ProfitMax Academy, you can ignore this email.</p>'
+        '<p>Regards,<br>ProfitMax Academy Team</p>'
+        '</div>'
+    )
+    success, error_msg = send_configured_email(
+        subject,
+        body,
+        [email],
+        html_message=html_body,
+    )
     if not success:
         print(f"[OTP LOG] Email sending error for {email}: {error_msg}")
         print("==================================================")
@@ -577,19 +594,31 @@ def verify_otp(request):
             user.save()
 
             # Send welcome & admin notification emails using dynamic SMTP config
+            from django.utils.html import escape
             from .email_utils import send_configured_email
+            safe_name = escape(user.first_name or 'Student')
             welcome_message = (
                 f"Hello {user.first_name},\n\n"
-                f"Your signup on ProfitMax Academy is complete and your email has been verified.\n\n"
-                f"You can now log in to your student dashboard to access your courses.\n\n"
-                f"Need help? Contact us at 7722082020.\n\n"
+                f"Your account on ProfitMax Academy has been verified and is ready to use.\n\n"
+                f"You can now log in to your student dashboard to view your courses.\n\n"
+                f"For support, contact us at 7722082020.\n\n"
                 f"Regards,\n"
-                f"ProfitMax Academy"
+                f"ProfitMax Academy Team"
+            )
+            welcome_html = (
+                '<div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 520px; line-height: 1.6;">'
+                f'<p>Hello {safe_name},</p>'
+                '<p>Your account on <strong>ProfitMax Academy</strong> has been verified and is ready to use.</p>'
+                '<p>You can now log in to your student dashboard to view your courses.</p>'
+                '<p>For support, contact us at 7722082020.</p>'
+                '<p>Regards,<br>ProfitMax Academy Team</p>'
+                '</div>'
             )
             ok, err = send_configured_email(
                 subject='Welcome to ProfitMax Academy',
                 message=welcome_message,
                 recipient_list=[user.email],
+                html_message=welcome_html,
             )
             if not ok:
                 print(f"[EMAIL LOG] Welcome email error: {err}")
@@ -784,13 +813,32 @@ def password_reset(request):
         email = request.POST['email']
         user = CustomUser.objects.filter(email=email).first()
         if user:
+            from django.utils.html import escape
             from .email_utils import send_configured_email
             otp_code = OTP.generate_otp()
             OTP.objects.create(user=user, code=otp_code)
+            safe_code = escape(str(otp_code))
+            body = (
+                f"Hello {user.first_name or 'User'},\n\n"
+                f"Your password reset code for ProfitMax Academy is {otp_code}.\n\n"
+                f"This code expires in 10 minutes. If you did not request a password reset, please ignore this email.\n\n"
+                f"Regards,\n"
+                f"ProfitMax Academy Team"
+            )
+            html_body = (
+                '<div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 520px; line-height: 1.6;">'
+                f'<p>Hello {escape(user.first_name or "User")},</p>'
+                '<p>Your password reset code for <strong>ProfitMax Academy</strong> is:</p>'
+                f'<p style="font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #1e3a8a; margin: 16px 0;">{safe_code}</p>'
+                '<p>This code expires in 10 minutes. If you did not request a password reset, please ignore this email.</p>'
+                '<p>Regards,<br>ProfitMax Academy Team</p>'
+                '</div>'
+            )
             sent, error_msg = send_configured_email(
-                'Password Reset Request',
-                f'Your password reset OTP is: {otp_code}',
+                'ProfitMax Academy - Password Reset Code',
+                body,
                 [email],
+                html_message=html_body,
             )
             if not sent:
                 messages.error(
@@ -2588,39 +2636,29 @@ def grant_course_access(request):
         sender_email = get_active_email_config()['from_email'] or settings.DEFAULT_FROM_EMAIL
 
         full_name = f"{user.first_name} {user.last_name}".strip() or user.username
-        subject_admin = f"✔️ Course Access Granted to {full_name}"
-        message_admin = f"""
-Hello Admin,
-
-The following user has been granted course access manually:
-
-👤 Name: {full_name}
-📧 Email: {user.email}
-📱 Mobile: {user.mobile}
-📘 Course: {course.course_title}
-
-This was done through the admin grant access panel.
-
-Regards,  
-System Notification
-"""
+        subject_admin = f"Course Access Granted to {full_name}"
+        message_admin = (
+            f"Hello Admin,\n\n"
+            f"The following user has been granted course access manually:\n\n"
+            f"Name: {full_name}\n"
+            f"Email: {user.email}\n"
+            f"Mobile: {user.mobile}\n"
+            f"Course: {course.course_title}\n\n"
+            f"This was done through the admin grant access panel.\n\n"
+            f"Regards,\n"
+            f"ProfitMax Academy System"
+        )
         send_configured_email(subject_admin, message_admin, ['lmstechmax@gmail.com'])
 
         # Send email to user
-        subject_user = f"🎉 Course Access Granted for {course.course_title}"
-        message_user = f"""
-Hi {full_name},
-
-Congratulations! You have been granted access to the course:
-
-📘 Course: {course.course_title}
-💰 Price: ₹{course.course_price}
-
-You can now log in to your dashboard and start learning.
-
-Best regards,  
-{sender_email}
-"""
+        subject_user = f"Course Access Granted: {course.course_title}"
+        message_user = (
+            f"Hello {full_name},\n\n"
+            f"You have been granted access to the course: {course.course_title}.\n\n"
+            f"You can now log in to your dashboard and start learning.\n\n"
+            f"Regards,\n"
+            f"ProfitMax Academy Team"
+        )
         send_configured_email(subject_user, message_user, [user.email])
 
         return redirect('grant_course_access')
@@ -4319,11 +4357,10 @@ def email_settings(request):
                 messages.error(request, f"SMTP test failed: {err}")
             return redirect('email_settings')
 
-        # Default action: save / update sender email and app password / SMTP key
+        # Default action: save / update sender email and app password
         config_id = request.POST.get('config_id', '').strip()
         email = request.POST.get('email', '').strip()
         sender_name = request.POST.get('sender_name', 'ProfitMax Academy').strip() or 'ProfitMax Academy'
-        smtp_username = request.POST.get('smtp_username', '').strip() or None
         app_password = request.POST.get('app_password', '').strip()
         smtp_host = request.POST.get('smtp_host', 'smtp.gmail.com').strip() or 'smtp.gmail.com'
         smtp_port_raw = request.POST.get('smtp_port', '587').strip() or '587'
@@ -4347,11 +4384,11 @@ def email_settings(request):
             cfg = get_object_or_404(EmailConfiguration, id=config_id)
             cfg.email = email
             cfg.sender_name = sender_name
-            cfg.smtp_username = smtp_username
+            cfg.smtp_username = None
             if app_password:
                 cfg.app_password = app_password
             elif not cfg.app_password:
-                messages.error(request, "SMTP Key / App Password is required.")
+                messages.error(request, "App Password is required.")
                 return redirect('email_settings')
             cfg.smtp_host = smtp_host
             cfg.smtp_port = smtp_port
@@ -4361,12 +4398,12 @@ def email_settings(request):
             cfg.save()
         else:
             if not app_password:
-                messages.error(request, "SMTP Key / App Password is required.")
+                messages.error(request, "App Password is required.")
                 return redirect('email_settings')
             cfg = EmailConfiguration.objects.create(
                 email=email,
                 sender_name=sender_name,
-                smtp_username=smtp_username,
+                smtp_username=None,
                 app_password=app_password,
                 smtp_host=smtp_host,
                 smtp_port=smtp_port,
@@ -4380,10 +4417,12 @@ def email_settings(request):
         if 'test_after_save' in request.POST:
             verify_recipient = (request.user.email or '').strip() or cfg.email
             sent, err = send_configured_email(
-                subject='ProfitMax LMS - SMTP Configuration Verified',
+                subject='ProfitMax Academy - Email Configuration Verified',
                 message=(
+                    f"Hello,\n\n"
                     f"Your LMS sender email ({cfg.email}) via {cfg.smtp_host}:{cfg.smtp_port} "
-                    f"is configured and working."
+                    f"is configured and working.\n\n"
+                    f"Regards,\nProfitMax Academy Team"
                 ),
                 recipient_list=[verify_recipient],
             )
