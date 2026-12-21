@@ -1,5 +1,7 @@
 import smtplib
 import socket
+from email.utils import formataddr
+
 from django.conf import settings
 from django.core.mail import BadHeaderError, EmailMessage, get_connection
 from django.db import OperationalError, ProgrammingError
@@ -22,30 +24,44 @@ def get_active_email_config():
 
     if config_obj:
         email = (config_obj.email or '').strip()
+        host = (config_obj.smtp_host or 'smtp.gmail.com').strip()
+        password = (config_obj.app_password or '').strip()
+        if host.lower() == 'smtp.gmail.com':
+            password = password.replace(' ', '')
+        sender_name = (config_obj.sender_name or '').strip()
+        formatted_from = formataddr((sender_name, email)) if sender_name and email else email
         return {
             'config_obj': config_obj,
-            'host': (config_obj.smtp_host or 'smtp.gmail.com').strip(),
+            'host': host,
             'port': int(config_obj.smtp_port or 587),
             'use_tls': bool(config_obj.use_tls),
-            'username': email,
-            'password': (config_obj.app_password or '').strip(),
+            'username': (config_obj.smtp_username or email).strip(),
+            'password': password,
             'from_email': email,
+            'formatted_from': formatted_from,
+            'sender_name': sender_name,
             'source': 'database',
         }
 
-    default_email = getattr(settings, 'EMAIL_HOST_USER', '') or getattr(
-        settings, 'DEFAULT_FROM_EMAIL', ''
-    )
+    default_email = (
+        getattr(settings, 'EMAIL_HOST_USER', '')
+        or getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+    ).strip()
+    from_email = (getattr(settings, 'DEFAULT_FROM_EMAIL', '') or default_email).strip()
+    host = getattr(settings, 'EMAIL_HOST', 'smtp.gmail.com')
+    password = (getattr(settings, 'EMAIL_HOST_PASSWORD', '') or '').strip()
+    if host.lower() == 'smtp.gmail.com':
+        password = password.replace(' ', '')
     return {
         'config_obj': None,
-        'host': getattr(settings, 'EMAIL_HOST', 'smtp.gmail.com'),
+        'host': host,
         'port': int(getattr(settings, 'EMAIL_PORT', 587)),
         'use_tls': bool(getattr(settings, 'EMAIL_USE_TLS', True)),
-        'username': default_email.strip(),
-        'password': (getattr(settings, 'EMAIL_HOST_PASSWORD', '') or '').strip(),
-        'from_email': (
-            getattr(settings, 'DEFAULT_FROM_EMAIL', '') or default_email
-        ).strip(),
+        'username': default_email,
+        'password': password,
+        'from_email': from_email,
+        'formatted_from': from_email,
+        'sender_name': '',
         'source': 'settings',
     }
 
@@ -57,7 +73,12 @@ def _format_smtp_error(exc):
     if isinstance(exc, smtplib.SMTPAuthenticationError):
         return (
             f'SMTP authentication failed ({exc.smtp_code}). '
-            'Verify the sender email and 16-character App Password.'
+            'Verify the SMTP username, sender email, and SMTP key / App Password.'
+        )
+    if isinstance(exc, smtplib.SMTPServerDisconnected):
+        return (
+            'SMTP server closed the connection unexpectedly. '
+            'Check your SMTP host, port, and credentials.'
         )
     if isinstance(exc, smtplib.SMTPResponseException):
         raw = (
@@ -67,7 +88,7 @@ def _format_smtp_error(exc):
         )
         lowered = raw.lower()
         if '5.4.5' in lowered or 'daily' in lowered or 'quota' in lowered:
-            return f'Daily Gmail sending limit exceeded ({exc.smtp_code}): {raw}'
+            return f'Daily sending limit exceeded ({exc.smtp_code}): {raw}'
         if exc.smtp_code == 421 or '4.7.0' in lowered or 'rate' in lowered:
             return f'SMTP temporarily rate-limited or blocked ({exc.smtp_code}): {raw}'
         return f'SMTP error ({exc.smtp_code}): {raw}'
@@ -103,10 +124,13 @@ def send_configured_email(
     Returns (success: bool, error_message: str | None).
     """
     cfg = get_active_email_config()
-    if not cfg['username'] or not cfg['password']:
-        err = 'Sender email or App Password is not configured.'
+    if not cfg['username'] or not cfg['password'] or not cfg['from_email']:
+        err = 'Sender email, SMTP username, or SMTP key / App Password is not configured.'
         _record_status(cfg['config_obj'], err)
         return False, err
+
+    use_ssl = cfg['port'] == 465
+    use_tls = False if use_ssl else cfg['use_tls']
 
     try:
         connection = get_connection(
@@ -115,10 +139,11 @@ def send_configured_email(
             port=cfg['port'],
             username=cfg['username'],
             password=cfg['password'],
-            use_tls=cfg['use_tls'],
+            use_tls=use_tls,
+            use_ssl=use_ssl,
             timeout=timeout,
         )
-        sender = from_email or cfg['from_email']
+        sender = from_email or cfg['formatted_from']
         email_msg = EmailMessage(
             subject=subject,
             body=message,

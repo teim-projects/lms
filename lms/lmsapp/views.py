@@ -281,14 +281,14 @@ from lmsapp.models import OTP, CustomUser  # Assuming CustomUser model is in the
 def send_otp_email(email, otp_code):
     from .email_utils import send_configured_email
 
-    subject = 'Account Verification'
+    subject = 'ProfitMax Academy - Account Verification Code'
     body = (
-        f'Your OTP for signup is: {otp_code}\n\n'
-        f'Your OTP is: {otp_code} 🧾\n'
-        f'Use this pin to unlock the door to your stock market training journey! 🚪📈\n'
-        f'It’s valid for 10 minutes.\n'
-        f'Never share this code with anyone.\n\n'
-        f'Let the learning begin! 🚀'
+        f'Hello,\n\n'
+        f'Your verification code for ProfitMax Academy is: {otp_code}\n\n'
+        f'This code is valid for 10 minutes. Please do not share this code with anyone.\n\n'
+        f'If you did not request this signup, you can safely ignore this email.\n\n'
+        f'Regards,\n'
+        f'ProfitMax Academy'
     )
     success, error_msg = send_configured_email(subject, body, [email])
     if not success:
@@ -527,7 +527,7 @@ from .models import CustomUser, OTP
 #                         f'Mobile: {user.mobile}\n'
 #                     ),
 #                     from_email='welcome@myapp.com',
-#                     recipient_list=['lmsprofitmaxacademy@gmail.com'],
+#                     recipient_list=['lmstechmax@gmail.com'],
 #                 )
 #             except Exception as e:
 #                 messages.error(request, f"Failed to notify admin: {e}")
@@ -579,11 +579,15 @@ def verify_otp(request):
             # Send welcome & admin notification emails using dynamic SMTP config
             from .email_utils import send_configured_email
             welcome_message = (
-                f"✅ Sign-Up Successful! Welcome Aboard, {user.first_name}! 🎉\n\n"
-                f"Your journey to mastering the stock market starts NOW!..."
+                f"Hello {user.first_name},\n\n"
+                f"Your signup on ProfitMax Academy is complete and your email has been verified.\n\n"
+                f"You can now log in to your student dashboard to access your courses.\n\n"
+                f"Need help? Contact us at 7722082020.\n\n"
+                f"Regards,\n"
+                f"ProfitMax Academy"
             )
             ok, err = send_configured_email(
-                subject='Welcome to ProfitMax Academy! 🚀',
+                subject='Welcome to ProfitMax Academy',
                 message=welcome_message,
                 recipient_list=[user.email],
             )
@@ -600,7 +604,7 @@ def verify_otp(request):
                     f'Email: {user.email}\n'
                     f'Mobile: {user.mobile}\n'
                 ),
-                recipient_list=['lmsprofitmaxacademy@gmail.com'],
+                recipient_list=['lmstechmax@gmail.com'],
             )
             if not ok_admin:
                 print(f"[EMAIL LOG] Admin notification error: {err_admin}")
@@ -2600,7 +2604,7 @@ This was done through the admin grant access panel.
 Regards,  
 System Notification
 """
-        send_configured_email(subject_admin, message_admin, [sender_email])
+        send_configured_email(subject_admin, message_admin, ['lmstechmax@gmail.com'])
 
         # Send email to user
         subject_user = f"🎉 Course Access Granted for {course.course_title}"
@@ -4315,9 +4319,11 @@ def email_settings(request):
                 messages.error(request, f"SMTP test failed: {err}")
             return redirect('email_settings')
 
-        # Default action: save / update sender email and app password
+        # Default action: save / update sender email and app password / SMTP key
         config_id = request.POST.get('config_id', '').strip()
         email = request.POST.get('email', '').strip()
+        sender_name = request.POST.get('sender_name', 'ProfitMax Academy').strip() or 'ProfitMax Academy'
+        smtp_username = request.POST.get('smtp_username', '').strip() or None
         app_password = request.POST.get('app_password', '').strip()
         smtp_host = request.POST.get('smtp_host', 'smtp.gmail.com').strip() or 'smtp.gmail.com'
         smtp_port_raw = request.POST.get('smtp_port', '587').strip() or '587'
@@ -4340,10 +4346,12 @@ def email_settings(request):
         if config_id:
             cfg = get_object_or_404(EmailConfiguration, id=config_id)
             cfg.email = email
+            cfg.sender_name = sender_name
+            cfg.smtp_username = smtp_username
             if app_password:
                 cfg.app_password = app_password
             elif not cfg.app_password:
-                messages.error(request, "App Password is required.")
+                messages.error(request, "SMTP Key / App Password is required.")
                 return redirect('email_settings')
             cfg.smtp_host = smtp_host
             cfg.smtp_port = smtp_port
@@ -4353,10 +4361,12 @@ def email_settings(request):
             cfg.save()
         else:
             if not app_password:
-                messages.error(request, "App Password is required.")
+                messages.error(request, "SMTP Key / App Password is required.")
                 return redirect('email_settings')
             cfg = EmailConfiguration.objects.create(
                 email=email,
+                sender_name=sender_name,
+                smtp_username=smtp_username,
                 app_password=app_password,
                 smtp_host=smtp_host,
                 smtp_port=smtp_port,
@@ -4368,13 +4378,17 @@ def email_settings(request):
         EmailConfiguration.objects.exclude(pk=cfg.pk).update(is_active=False)
 
         if 'test_after_save' in request.POST:
+            verify_recipient = (request.user.email or '').strip() or cfg.email
             sent, err = send_configured_email(
                 subject='ProfitMax LMS - SMTP Configuration Verified',
-                message=f"Your LMS sender email ({cfg.email}) is configured and working.",
-                recipient_list=[cfg.email],
+                message=(
+                    f"Your LMS sender email ({cfg.email}) via {cfg.smtp_host}:{cfg.smtp_port} "
+                    f"is configured and working."
+                ),
+                recipient_list=[verify_recipient],
             )
             if sent:
-                messages.success(request, f"Saved & verified! Test email sent to {cfg.email}.")
+                messages.success(request, f"Saved & verified! Test email sent to {verify_recipient}.")
             else:
                 messages.warning(
                     request,

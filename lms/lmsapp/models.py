@@ -463,8 +463,10 @@ class Slider(models.Model):
 
 
 class EmailConfiguration(models.Model):
-    """Stores admin-configured SMTP sender credentials (email and app password)."""
+    """Stores admin-configured SMTP sender credentials (email and app password / SMTP key)."""
     email = models.EmailField(max_length=255)
+    sender_name = models.CharField(max_length=150, blank=True, default='ProfitMax Academy')
+    smtp_username = models.CharField(max_length=255, blank=True, null=True)
     app_password = models.CharField(max_length=255)
     smtp_host = models.CharField(max_length=255, default='smtp.gmail.com')
     smtp_port = models.PositiveIntegerField(default=587)
@@ -474,6 +476,9 @@ class EmailConfiguration(models.Model):
     last_checked_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    def effective_username(self):
+        return (self.smtp_username or self.email or '').strip()
 
     def masked_password(self):
         pw = (self.app_password or '').strip()
