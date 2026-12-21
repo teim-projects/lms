@@ -177,6 +177,7 @@ urlpatterns = [
 
     path('edit-course-subtitle/<int:content_id>/',views.edit_course_subtitle,name='edit_course_subtitle'),
     path('api/search-courses/', views.search_courses_api, name='search_courses_api'),
+    path('email-settings/', views.email_settings, name='email_settings'),
 
 
 

@@ -461,3 +461,27 @@ class Slider(models.Model):
     def __str__(self):
         return f"Slider {self.id}"
 
+
+class EmailConfiguration(models.Model):
+    """Stores admin-configured SMTP sender credentials (email and app password)."""
+    email = models.EmailField(max_length=255)
+    app_password = models.CharField(max_length=255)
+    smtp_host = models.CharField(max_length=255, default='smtp.gmail.com')
+    smtp_port = models.PositiveIntegerField(default=587)
+    use_tls = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True)
+    last_error = models.TextField(blank=True, null=True)
+    last_checked_at = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def masked_password(self):
+        pw = (self.app_password or '').strip()
+        if len(pw) <= 4:
+            return '••••'
+        return f"{'•' * 12} {pw[-4:]}"
+
+    def __str__(self):
+        status = "Active" if self.is_active else "Inactive"
+        return f"{self.email} ({status})"
+

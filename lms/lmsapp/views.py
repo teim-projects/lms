@@ -279,27 +279,24 @@ from lmsapp.models import OTP, CustomUser  # Assuming CustomUser model is in the
 #     return phone
 
 def send_otp_email(email, otp_code):
-    try:
-        from django.conf import settings
-        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'lmstechmax@gmail.com')
-        send_mail(
-            'Account Verification',
-            f'Your OTP for signup is: {otp_code}\n\n'
-            f'Your OTP is: {otp_code} 🧾\n'
-            f'Use this pin to unlock the door to your stock market training journey! 🚪📈\n'
-            f'It’s valid for 10 minutes.\n'
-            f'Never share this code with anyone.\n\n'
-            f'Let the learning begin! 🚀',
-            from_email,
-            [email]
-        )
-    except BadHeaderError:
-        print(f"[OTP LOG] BadHeaderError for {email}")
-    except Exception as e:
-        print(f"[OTP LOG] Email sending error for {email}: {e}")
-        print(f"==================================================")
+    from .email_utils import send_configured_email
+
+    subject = 'Account Verification'
+    body = (
+        f'Your OTP for signup is: {otp_code}\n\n'
+        f'Your OTP is: {otp_code} 🧾\n'
+        f'Use this pin to unlock the door to your stock market training journey! 🚪📈\n'
+        f'It’s valid for 10 minutes.\n'
+        f'Never share this code with anyone.\n\n'
+        f'Let the learning begin! 🚀'
+    )
+    success, error_msg = send_configured_email(subject, body, [email])
+    if not success:
+        print(f"[OTP LOG] Email sending error for {email}: {error_msg}")
+        print("==================================================")
         print(f"  OTP CODE FOR {email}: {otp_code}  ")
-        print(f"==================================================")
+        print("==================================================")
+    return success, error_msg
 
 
 from twilio.rest import Client
@@ -431,7 +428,19 @@ def signup(request):
                 messages.error(request, f"Mobile number ({mobile}) already registered.")
                 return redirect('signup')
 
-            # Temporarily store user data in session
+            # Generate and send OTP before proceeding to verification
+            otp_code = OTP.generate_otp()
+            sent, error_msg = send_otp_email(email, otp_code)
+            if not sent:
+                request.session.pop('signup_data', None)
+                request.session.pop('otp_code', None)
+                messages.error(
+                    request,
+                    "Unable to send verification OTP email right now. Please try again later or contact support."
+                )
+                return redirect('signup')
+
+            # Temporarily store user data and OTP in session only after email succeeds
             request.session['signup_data'] = {
                 'email': email,
                 'mobile': mobile,
@@ -439,11 +448,7 @@ def signup(request):
                 'last_name': last_name,
                 'password': password,
             }
-
-            # Generate and send OTP
-            otp_code = OTP.generate_otp()
             request.session['otp_code'] = otp_code
-            send_otp_email(email, otp_code)
 
             messages.success(request, "Signup successful. Please verify your email.")
             return redirect('verify_otp')
@@ -571,43 +576,34 @@ def verify_otp(request):
             user.is_verified = True
             user.save()
 
-            # Send welcome email
-            from django.conf import settings
-            from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'lmstechmax@gmail.com')
-            try:
-                welcome_message = (
-                    f"✅ Sign-Up Successful! Welcome Aboard, {user.first_name}! 🎉\n\n"
-                    f"Your journey to mastering the stock market starts NOW!..."
-                )
-                send_mail(
-                    subject='Welcome to ProfitMax Academy! 🚀',
-                    message=welcome_message,
-                    from_email=from_email,
-                    recipient_list=[user.email],
-                    fail_silently=True
-                )
-            except Exception as e:
-                print(f"[EMAIL LOG] Welcome email error: {e}")
+            # Send welcome & admin notification emails using dynamic SMTP config
+            from .email_utils import send_configured_email
+            welcome_message = (
+                f"✅ Sign-Up Successful! Welcome Aboard, {user.first_name}! 🎉\n\n"
+                f"Your journey to mastering the stock market starts NOW!..."
+            )
+            ok, err = send_configured_email(
+                subject='Welcome to ProfitMax Academy! 🚀',
+                message=welcome_message,
+                recipient_list=[user.email],
+            )
+            if not ok:
+                print(f"[EMAIL LOG] Welcome email error: {err}")
 
             # Notify admin
-            try:
-                send_mail(
-                    subject='New User Signup Notification',
-                    message=(
-                        f'New user signed up:\n\n'
-                        f'First Name: {user.first_name}\n'
-                        f'Last Name: {user.last_name}\n'
-                        f'Email: {user.email}\n'
-                        f'Mobile: {user.mobile}\n'
-                    ),
-                    from_email=from_email,
-                    recipient_list=['lmsprofitmaxacademy@gmail.com'],
-                    fail_silently=True
-                )
-            except Exception as e:
-                print(f"[EMAIL LOG] Admin notification error: {e}")
-            except Exception as e:
-                messages.error(request, f"Failed to notify admin: {e}")
+            ok_admin, err_admin = send_configured_email(
+                subject='New User Signup Notification',
+                message=(
+                    f'New user signed up:\n\n'
+                    f'First Name: {user.first_name}\n'
+                    f'Last Name: {user.last_name}\n'
+                    f'Email: {user.email}\n'
+                    f'Mobile: {user.mobile}\n'
+                ),
+                recipient_list=['lmsprofitmaxacademy@gmail.com'],
+            )
+            if not ok_admin:
+                print(f"[EMAIL LOG] Admin notification error: {err_admin}")
 
             # Clear session
             request.session.pop('signup_data', None)
@@ -784,14 +780,20 @@ def password_reset(request):
         email = request.POST['email']
         user = CustomUser.objects.filter(email=email).first()
         if user:
+            from .email_utils import send_configured_email
             otp_code = OTP.generate_otp()
             OTP.objects.create(user=user, code=otp_code)
-            send_mail(
+            sent, error_msg = send_configured_email(
                 'Password Reset Request',
                 f'Your password reset OTP is: {otp_code}',
-                'noreply@myapp.com',
-                [email]
+                [email],
             )
+            if not sent:
+                messages.error(
+                    request,
+                    "Unable to send password reset email right now. Please try again later."
+                )
+                return render(request, 'password_reset.html')
             request.session['reset_user_id'] = user.id
             return redirect('reset_password_verify')
         messages.error(request, "Email not found")
@@ -2577,7 +2579,10 @@ def grant_course_access(request):
         # Grant access
         UserCourseAccess.objects.get_or_create(user=user, course=course)
 
-        # Send email to admin
+        # Send email to admin & user using dynamic SMTP config
+        from .email_utils import get_active_email_config, send_configured_email
+        sender_email = get_active_email_config()['from_email'] or settings.DEFAULT_FROM_EMAIL
+
         full_name = f"{user.first_name} {user.last_name}".strip() or user.username
         subject_admin = f"✔️ Course Access Granted to {full_name}"
         message_admin = f"""
@@ -2595,7 +2600,7 @@ This was done through the admin grant access panel.
 Regards,  
 System Notification
 """
-        send_mail(subject_admin, message_admin, settings.DEFAULT_FROM_EMAIL, [settings.DEFAULT_FROM_EMAIL], fail_silently=True)
+        send_configured_email(subject_admin, message_admin, [sender_email])
 
         # Send email to user
         subject_user = f"🎉 Course Access Granted for {course.course_title}"
@@ -2610,9 +2615,9 @@ Congratulations! You have been granted access to the course:
 You can now log in to your dashboard and start learning.
 
 Best regards,  
-{settings.DEFAULT_FROM_EMAIL}
+{sender_email}
 """
-        send_mail(subject_user, message_user, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=True)
+        send_configured_email(subject_user, message_user, [user.email])
 
         return redirect('grant_course_access')
 
@@ -4236,3 +4241,158 @@ def search_courses_api(request):
         })
 
     return JsonResponse({'results': results})
+
+
+@login_required
+@user_passes_test(lambda u: u.is_superuser)
+def email_settings(request):
+    from django.core.exceptions import ValidationError as DjangoValidationError
+    from django.core.validators import validate_email
+    from django.shortcuts import get_object_or_404
+    from .email_utils import get_active_email_config, send_configured_email
+    from .models import EmailConfiguration
+
+    edit_config = None
+    edit_id = request.GET.get('edit')
+    if edit_id:
+        edit_config = get_object_or_404(EmailConfiguration, id=edit_id)
+
+    if request.method == 'POST':
+        action = request.POST.get('action', 'save')
+
+        if action == 'activate':
+            config_id = request.POST.get('config_id')
+            cfg = get_object_or_404(EmailConfiguration, id=config_id)
+            EmailConfiguration.objects.exclude(pk=cfg.pk).update(is_active=False)
+            cfg.is_active = True
+            cfg.save()
+            messages.success(request, f"Activated sender email: {cfg.email}")
+            return redirect('email_settings')
+
+        if action == 'delete':
+            config_id = request.POST.get('config_id')
+            cfg = get_object_or_404(EmailConfiguration, id=config_id)
+            was_active = cfg.is_active
+            deleted_email = cfg.email
+            cfg.delete()
+            if was_active:
+                next_cfg = EmailConfiguration.objects.order_by('-updated_at', '-id').first()
+                if next_cfg:
+                    next_cfg.is_active = True
+                    next_cfg.save()
+            messages.success(request, f"Removed email configuration for {deleted_email}.")
+            return redirect('email_settings')
+
+        if action == 'test':
+            active_cfg = get_active_email_config()
+            test_recipient = (
+                request.POST.get('test_email', '').strip()
+                or active_cfg['from_email']
+                or request.user.email
+            )
+            try:
+                validate_email(test_recipient)
+            except DjangoValidationError:
+                messages.error(request, "Please enter a valid test recipient email address.")
+                return redirect('email_settings')
+
+            sent, err = send_configured_email(
+                subject='ProfitMax LMS - SMTP Configuration Test',
+                message=(
+                    f"This is a test email from ProfitMax LMS.\n\n"
+                    f"Sender: {active_cfg['from_email']}\n"
+                    f"SMTP Host: {active_cfg['host']}:{active_cfg['port']}\n"
+                    f"Source: {active_cfg['source']}"
+                ),
+                recipient_list=[test_recipient],
+            )
+            if sent:
+                messages.success(
+                    request,
+                    f"Test email sent successfully from {active_cfg['from_email']} to {test_recipient}."
+                )
+            else:
+                messages.error(request, f"SMTP test failed: {err}")
+            return redirect('email_settings')
+
+        # Default action: save / update sender email and app password
+        config_id = request.POST.get('config_id', '').strip()
+        email = request.POST.get('email', '').strip()
+        app_password = request.POST.get('app_password', '').strip()
+        smtp_host = request.POST.get('smtp_host', 'smtp.gmail.com').strip() or 'smtp.gmail.com'
+        smtp_port_raw = request.POST.get('smtp_port', '587').strip() or '587'
+        use_tls = 'use_tls' in request.POST
+
+        try:
+            validate_email(email)
+        except DjangoValidationError:
+            messages.error(request, "Please enter a valid sender email address.")
+            return redirect('email_settings')
+
+        try:
+            smtp_port = int(smtp_port_raw)
+            if not (1 <= smtp_port <= 65535):
+                raise ValueError
+        except ValueError:
+            messages.error(request, "SMTP port must be a valid number between 1 and 65535.")
+            return redirect('email_settings')
+
+        if config_id:
+            cfg = get_object_or_404(EmailConfiguration, id=config_id)
+            cfg.email = email
+            if app_password:
+                cfg.app_password = app_password
+            elif not cfg.app_password:
+                messages.error(request, "App Password is required.")
+                return redirect('email_settings')
+            cfg.smtp_host = smtp_host
+            cfg.smtp_port = smtp_port
+            cfg.use_tls = use_tls
+            cfg.is_active = True
+            cfg.last_error = None
+            cfg.save()
+        else:
+            if not app_password:
+                messages.error(request, "App Password is required.")
+                return redirect('email_settings')
+            cfg = EmailConfiguration.objects.create(
+                email=email,
+                app_password=app_password,
+                smtp_host=smtp_host,
+                smtp_port=smtp_port,
+                use_tls=use_tls,
+                is_active=True,
+                last_error=None,
+            )
+
+        EmailConfiguration.objects.exclude(pk=cfg.pk).update(is_active=False)
+
+        if 'test_after_save' in request.POST:
+            sent, err = send_configured_email(
+                subject='ProfitMax LMS - SMTP Configuration Verified',
+                message=f"Your LMS sender email ({cfg.email}) is configured and working.",
+                recipient_list=[cfg.email],
+            )
+            if sent:
+                messages.success(request, f"Saved & verified! Test email sent to {cfg.email}.")
+            else:
+                messages.warning(
+                    request,
+                    f"Configuration saved for {cfg.email}, but the test send failed: {err}"
+                )
+        else:
+            messages.success(request, f"Email configuration saved and activated for {cfg.email}.")
+
+        return redirect('email_settings')
+
+    configs = EmailConfiguration.objects.order_by('-is_active', '-updated_at', '-id')
+    active_config = get_active_email_config()
+    return render(
+        request,
+        'email_settings.html',
+        {
+            'configs': configs,
+            'active_config': active_config,
+            'edit_config': edit_config,
+        },
+    )
