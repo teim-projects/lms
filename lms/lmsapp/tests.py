@@ -193,6 +193,20 @@ class SignupAndPasswordResetFailureHandlingTests(TestCase):
         self.assertIn(['lmstechmax@gmail.com'], recipients)
         self.assertNotIn(['lmsprofitmaxacademy@gmail.com'], recipients)
 
+    @patch('lmsapp.email_utils.send_configured_email', return_value=(True, None))
+    def test_send_otp_email_personalizes_name_and_avoids_spam_phrases(self, mock_send):
+        from .views import send_otp_email
+
+        ok, err = send_otp_email('student@example.com', '4321', first_name='Sakshi')
+        self.assertTrue(ok)
+        self.assertIsNone(err)
+        subject, body, recipients = mock_send.call_args.args
+        self.assertEqual(subject, 'Complete your ProfitMax Academy registration')
+        self.assertIn('Hello Sakshi,', body)
+        self.assertIn('4321', body)
+        self.assertNotIn('Verification Code', subject)
+        self.assertEqual(recipients, ['student@example.com'])
+
 
 class EmailSettingsViewTests(TestCase):
     def setUp(self):

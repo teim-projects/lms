@@ -278,27 +278,30 @@ from lmsapp.models import OTP, CustomUser  # Assuming CustomUser model is in the
 #         raise ValidationError("Invalid phone number format. Use E.164 format (e.g., +1234567890).")
 #     return phone
 
-def send_otp_email(email, otp_code):
+def send_otp_email(email, otp_code, first_name=''):
     from django.utils.html import escape
     from .email_utils import send_configured_email
 
+    name = (first_name or '').strip() or 'Student'
+    safe_name = escape(name)
     safe_code = escape(str(otp_code))
-    subject = 'ProfitMax Academy - Verification Code'
+    subject = 'Complete your ProfitMax Academy registration'
     body = (
-        f'Hello,\n\n'
-        f'Your verification code for ProfitMax Academy is {otp_code}.\n\n'
-        f'This code will expire in 10 minutes. Please do not share it with anyone.\n\n'
-        f'If you did not try to sign up on ProfitMax Academy, you can ignore this email.\n\n'
+        f'Hello {name},\n\n'
+        f'Thank you for registering with ProfitMax Academy.\n\n'
+        f'Please enter this 4-digit confirmation number on the registration page to activate your account: {otp_code}\n\n'
+        f'This number remains valid for 10 minutes.\n\n'
+        f'For support, contact us at 7722082020.\n\n'
         f'Regards,\n'
         f'ProfitMax Academy Team'
     )
     html_body = (
         '<div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 520px; line-height: 1.6;">'
-        '<p>Hello,</p>'
-        '<p>Your verification code for <strong>ProfitMax Academy</strong> is:</p>'
-        f'<p style="font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #1e3a8a; margin: 16px 0;">{safe_code}</p>'
-        '<p>This code will expire in 10 minutes. Please do not share it with anyone.</p>'
-        '<p style="color: #64748b; font-size: 13px;">If you did not try to sign up on ProfitMax Academy, you can ignore this email.</p>'
+        f'<p>Hello {safe_name},</p>'
+        '<p>Thank you for registering with <strong>ProfitMax Academy</strong>.</p>'
+        f'<p>Please enter this 4-digit confirmation number on the registration page to activate your account: <strong>{safe_code}</strong></p>'
+        '<p>This number remains valid for 10 minutes.</p>'
+        '<p>For support, contact us at 7722082020.</p>'
         '<p>Regards,<br>ProfitMax Academy Team</p>'
         '</div>'
     )
@@ -447,7 +450,7 @@ def signup(request):
 
             # Generate and send OTP before proceeding to verification
             otp_code = OTP.generate_otp()
-            sent, error_msg = send_otp_email(email, otp_code)
+            sent, error_msg = send_otp_email(email, otp_code, first_name=first_name)
             if not sent:
                 request.session.pop('signup_data', None)
                 request.session.pop('otp_code', None)
